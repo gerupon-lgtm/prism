@@ -273,3 +273,42 @@ html.desktop-layout #mirror-controls{max-width:100%;gap:8px}
 dialog.mirror-intro,html.desktop-layout dialog.help-dialog.mirror-intro:not(#wire-delete-toast){height:fit-content;max-height:calc(100dvh - 24px)}
 .mirror-intro form{height:auto;max-height:calc(100dvh - 50px)}
 .mirror-intro #dialog-body{flex:0 1 auto}
+
+/* The sidebar must hold a three-line title, a three-line condition, the result
+   and every control without scrolling, so it tightens as the window gets lower. */
+@media(max-height:1040px){
+  html.desktop-layout .selection-play #stage-heading{margin-bottom:14px}
+  html.desktop-layout #condition-info{margin-bottom:14px;gap:6px}
+  html.desktop-layout #condition{font-size:16px;line-height:1.4}
+  html.desktop-layout .heading-title strong{font-size:23px;line-height:1.4}
+  html.desktop-layout .heading-title>span{margin-top:4px}
+  html.desktop-layout .desktop-objective-label{padding-top:12px}
+  html.desktop-layout #challenge-goal{font-size:21px;line-height:1.55;padding:10px 0 13px;block-size:calc(4.65em + 24px)}
+  html.desktop-layout .desktop-budget-label{font-size:17px;padding:10px 0 8px}
+  html.desktop-layout #wire-budget .wire-counter-label{margin-bottom:2px}
+  html.desktop-layout #wire-budget .wire-count{font-size:30px}
+  html.desktop-layout #result-line{margin:6px 0}
+  html.desktop-layout #desktop-metrics{gap:12px;padding:8px 0 12px;margin-bottom:12px}
+  html.desktop-layout #desktop-metrics dt{font-size:14px}
+  html.desktop-layout #desktop-metrics dd{font-size:21px}
+  html.desktop-layout .play-content{gap:10px}
+  html.desktop-layout #play-controls button{min-height:52px;padding:8px}
+  html.desktop-layout #play-controls #play{min-height:66px;font-size:24px}
+}
+@media(max-height:820px){
+  html.desktop-layout .selection-play #stage-heading{margin-bottom:8px}
+  html.desktop-layout #condition-info{margin-bottom:8px;gap:3px}
+  html.desktop-layout #condition{font-size:15px}
+  html.desktop-layout .heading-title strong{font-size:20px;line-height:1.35}
+  html.desktop-layout .heading-title>span{margin-top:0}
+  html.desktop-layout .desktop-objective-label{padding-top:7px;font-size:15px}
+  html.desktop-layout #challenge-goal{font-size:19px;line-height:1.45;padding:5px 0 8px;block-size:calc(4.35em + 14px)}
+  html.desktop-layout .desktop-budget-label{font-size:15px;padding:6px 0 3px}
+  html.desktop-layout #wire-budget .wire-counter-label{font-size:14px;margin-bottom:0}
+  html.desktop-layout #wire-budget .wire-count{font-size:25px}
+  html.desktop-layout #result-line{height:56px;min-height:56px;margin:4px 0}
+  html.desktop-layout #desktop-metrics{padding:3px 0 7px;margin-bottom:8px}
+  html.desktop-layout .play-content{gap:8px}
+  html.desktop-layout #play-controls button{min-height:46px;padding:6px}
+  html.desktop-layout #play-controls #play{min-height:54px;font-size:22px}
+}
