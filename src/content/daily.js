@@ -10,6 +10,12 @@ export function dayNumber(day){
   const time=Date.parse(`${day}T00:00:00Z`);if(!Number.isFinite(time))throw new Error('日付が不正です。');
   return time/DAY_MS;
 }
+// 「間隔めぐり」 visits every even-interval problem. Each round offers all
+// twelve stages once, so neighbouring problems never share a layout.
+export function intervalTour(){
+  const stages=challenges.filter(challenge=>['rhythm','return'].includes(challenge.set)).map(challenge=>({id:challenge.id,problems:challengeProblemIds(challenge)}));
+  return Array.from({length:Math.max(...stages.map(stage=>stage.problems.length))},(_,round)=>stages.filter(stage=>stage.problems[round]).map(stage=>({challengeId:stage.id,problem:stage.problems[round],drawId:drawIdOf(stage.problems[round])}))).flat();
+}
 // The calendar day alone selects the problem: no communication, the same
 // question on every device, and no repeat until a weekday's set is exhausted.
 export function dailyProblem(day){

@@ -18,7 +18,7 @@ const challengeById = id => {
   if (!challenge) throw new Error('課題が見つかりません。');
   return challenge;
 };
-const stateFields = ['daily','mode','challenge','circuit','name','dirty','run','runContext','result','cases','replayCase','selection','view'];
+const stateFields = ['daily','tour','mode','challenge','circuit','name','dirty','run','runContext','result','cases','replayCase','selection','view'];
 
 // Owns the user's editing and running state. No DOM, audio, or wall clock here.
 export class Session {
@@ -43,6 +43,8 @@ export class Session {
     this.playOutcomes = [];
     // The calendar day while playing 「今日の一問」, otherwise null.
     this.daily = null;
+    // True while playing through 「間隔めぐり」.
+    this.tour = false;
     this.guide = null;
     this.saveRevision = 0;
   }
@@ -230,7 +232,7 @@ export class Session {
       next.challenge=drawChallenge(next.challenge,{previousId:this.lastDraws.get(next.challenge.id),random:this.random,drawId:request.drawId??null});
       next.circuit=createCircuit(challengeCircuit(next.challenge)).raw;
     }
-    Object.assign(this,next,{daily:next.mode==='challenge'?request.daily??null:null,dirty:false,run:null,timeoutMotionRun:null,runContext:null,result:null,cases:[],replayCase:null,selection:null,view:{zoom:1,panX:0,panY:0,recordPage:0,casePage:0}});
+    Object.assign(this,next,{daily:next.mode==='challenge'?request.daily??null:null,tour:next.mode==='challenge'&&Boolean(request.tour),dirty:false,run:null,timeoutMotionRun:null,runContext:null,result:null,cases:[],replayCase:null,selection:null,view:{zoom:1,panX:0,panY:0,recordPage:0,casePage:0}});
     if(next.challenge?.draw)this.lastDraws.set(next.challenge.id,next.challenge.draw.id);
     return true;
   }
@@ -457,7 +459,7 @@ export class Session {
     const challenge=mode==='challenge'?tutorialChallenge('route'):null;
     const replacement = mode === 'free' ? this.replacement({sampleId:'compare'}) : {mode:'challenge',challenge,circuit:createCircuit(challengeCircuit(challenge)).raw,name:''};
     this.timeoutMotionRun=null;
-    Object.assign(this,replacement,{daily:null,dirty:false,run:null,runContext:null,result:null,cases:[],replayCase:null,selection:null,view:{zoom:1,panX:0,panY:0,recordPage:0,casePage:0}});
+    Object.assign(this,replacement,{daily:null,tour:false,dirty:false,run:null,runContext:null,result:null,cases:[],replayCase:null,selection:null,view:{zoom:1,panX:0,panY:0,recordPage:0,casePage:0}});
     this.guide = {mode,revision:mode==='challenge'?2:1,step:0,readyToFinish:false,backup,...(mode==='challenge'?{lesson:'route',firstResult:null,comparison:null}: {})};
   }
   nextGuideLesson() {

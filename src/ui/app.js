@@ -4,7 +4,7 @@ import {createStoryReader} from './story-reader.js';
 import { LocalRecords } from '../core/storage.js';
 import { TimeScale } from '../core/time.js';
 import { displayScore,perfectScore,compareScores } from '../core/evaluation.js';
-import { matchesChallengeScore } from '../core/challenge-identity.js';
+import { matchesChallengeScore,challengeScoreId } from '../core/challenge-identity.js';
 import { challenges,challengeLabel,challengeNumber } from '../content/challenges.js';
 import {arrivalFrequencies} from '../content/bell-pitches.js';
 import { samples } from '../content/samples.js';
@@ -29,9 +29,9 @@ import { tutorialContent } from './tutorial-content.js';
 import { TouchConfirm } from './touch-confirm.js';
 import { WireLimitNotice } from './wire-limit-notice.js';
 import { clearReason } from '../core/clear-insight.js';
-import { PlayLog,TENDENCY_MINIMUM,summarize,badges,nextStage,suggestNext,starText,localDay } from '../app/play-log.js';
+import { PlayLog,TENDENCY_MINIMUM,summarize,badges,nextStage,suggestNext,starText,localDay,tourState,shareText } from '../app/play-log.js';
 import { challengeProblemIds,drawIdOf } from '../content/challenge-draw.js';
-import { dailyProblem,dayNumber } from '../content/daily.js';
+import { dailyProblem,dayNumber,intervalTour } from '../content/daily.js';
 
 const $ = id => document.getElementById(id);
 function setText(id,value){const node=$(id);if(node.textContent!==value)node.textContent=value;}
@@ -217,7 +217,7 @@ function open(title,{naturalEnding=false}={}) {
   celebration.cancel();cancelStart();
   const preserveTail=naturalEnding&&session.run?.status==='stopped'&&session.run.exhausted;
   session.pause('dialog');chime.stop(preserveTail?'completed':'dialog',{preserveTap:true,preserveTail});clockAnchor=null;
-  $('dialog-title').textContent=title;dialog.classList.remove('menu-dialog','settings-dialog','time-dialog','challenge-dialog','motion-dialog','result-timing-dialog','help-dialog','mirror-intro','tutorial-clear-dialog','journey-dialog','journey-theme','next-suggestion');body.replaceChildren();body.className='';actions.replaceChildren();$('dialog-error').textContent='';$('dialog-info').hidden=true;dialogPage=null;dialogLayout=null;
+  $('dialog-title').textContent=title;dialog.classList.remove('menu-dialog','settings-dialog','time-dialog','challenge-dialog','motion-dialog','result-timing-dialog','help-dialog','mirror-intro','tutorial-clear-dialog','journey-dialog','journey-theme','next-suggestion','share-dialog');body.replaceChildren();body.className='';actions.replaceChildren();$('dialog-error').textContent='';$('dialog-info').hidden=true;dialogPage=null;dialogLayout=null;
   document.body.classList.remove('input-focus');
   if(!dialog.open)dialog.showModal();render(false);
 }
@@ -299,10 +299,12 @@ function render(redraw=true,{records=true}={}) {
   $('stage-previous').hidden=$('stage-next').hidden=!stageNavigation;
   $('stage-previous').disabled=Boolean(startPrelude)||stageIndex<=0;
   $('stage-next').disabled=Boolean(startPrelude)||stageIndex<0||stageIndex===challenges.length-1;
-  $('condition-info').setAttribute('aria-label',stageNavigation?`${challengeLabel(session.challenge)} ${session.challenge.name}。課題を選ぶ`:'現在の条件を読む');
-  setText('heading-symbol',stageNavigation?'⌄':'ⓘ');
+  if(session.tour){const at=currentTourIndex();$('stage-previous').disabled=Boolean(startPrelude)||at<=0;$('stage-next').disabled=Boolean(startPrelude)||at>=tourProblems().length-1;$('stage-previous').setAttribute('aria-label','前の問題へ');$('stage-next').setAttribute('aria-label','次の問題へ');}
+  else{$('stage-previous').setAttribute('aria-label','前の面へ');$('stage-next').setAttribute('aria-label','次の面へ');}
+  $('condition-info').setAttribute('aria-label',stageNavigation&&!session.tour?`${challengeLabel(session.challenge)} ${session.challenge.name}。課題を選ぶ`:'現在の条件を読む');
+  setText('heading-symbol',stageNavigation&&!session.tour?'⌄':'ⓘ');
   const goal=session.mode==='challenge'?challengeGoal(session.challenge):'';
-  setText('condition',session.mode==='challenge'?`${session.daily?'今日の一問・':''}${session.challenge.setName??'実践'}${session.challenge.draw?'・出題'+session.challenge.draw.number:''}・${session.challenge.stage}`:`${session.circuit.mode==='spread'?'分かれて広がる':'最速経路'}・${session.circuit.nodes.length}点 ${session.circuit.edges.length}本${session.dirty?'・未保存':''}`);
+  setText('condition',session.mode==='challenge'?`${session.daily?'今日の一問・':session.tour?`間隔めぐり ${currentTourIndex()+1}/${tourProblems().length}`:''}${session.tour?'':session.challenge.setName??'実践'}${session.challenge.draw?'・出題'+session.challenge.draw.number:''}・${session.challenge.stage}`:`${session.circuit.mode==='spread'?'分かれて広がる':'最速経路'}・${session.circuit.nodes.length}点 ${session.circuit.edges.length}本${session.dirty?'・未保存':''}`);
   $('challenge-info').hidden=session.mode!=='challenge'||Boolean(session.guide);
   setText('challenge-goal',textEnlarged&&Math.abs(orientation.rotation)===90?'課題':goal?.replace(/^祭壇/,'')??'');
   $('challenge-goal').classList.toggle('sequence-objective',session.challenge?.type==='bell-sequence');
@@ -552,9 +554,36 @@ function updateDailyButton(){
   $('title-daily').setAttribute('aria-label',`今日の一問${stars?`、星${stars}つ`:''}`);
 }
 function startDaily(){const today=dailyProblem(localDay());chooseMode(()=>replace({challengeId:today.challengeId,drawId:today.drawId,daily:today.day},{selectPlay:true}),{selectPlay:true});}
+let tourList=null;
+function tourProblems(){return tourList??=intervalTour();}
+function currentTourIndex(){const id=challengeScoreId(session.challenge);return tourProblems().findIndex(item=>item.problem===id);}
+function currentTourState(from=session.tour?challengeScoreId(session.challenge):null){return tourState(playLog.read(),savedScores(),tourProblems(),from);}
+function openTourProblem(item){chooseMode(()=>replace({challengeId:item.challengeId,drawId:item.drawId,tour:true},{selectPlay:true}),{selectPlay:true});}
+function tourDialog(){
+  open('間隔めぐり');dialog.classList.add('settings-dialog','next-suggestion');
+  const state=currentTourState();
+  body.append(element('p',`クリア ${state.cleared} / ${state.total}問・100点 ${state.perfect}問`,{class:'suggestion-theme'}),element('p',state.next?(state.cleared<state.total?'鐘を一定の間隔で鳴らす問題だけを、続けて遊びます。':'すべてクリアしました。続けて、100点でない問題をめぐります。'):'すべての問題で100点です。おめでとうございます！ 好きな問題を、もう一度どうぞ。'),element('p','まだクリアしていない問題から始まります。‹ › で前後の問題へ移れます。'));
+  actions.append(button(state.next?(state.cleared?'続きから遊ぶ':'はじめる'):'最初から遊ぶ',()=>openTourProblem(state.next??tourProblems()[0])),button('閉じる',close));fitDialogForm();
+}
+function nextTourProblem(){const next=currentTourState().next;if(next)openTourProblem(next);else tourDialog();}
+function shareDialog(back,day=localDay()){
+  const record=dailyRecord(day);if(!record?.stars)throw new Error('今日の一問をクリアすると、結果を送れます。');
+  const text=shareText(day,dailyProblem(day).theme,record);
+  open('結果を送る');dialog.classList.add('settings-dialog','share-dialog');
+  const field=element('textarea','',{id:'share-text',readonly:'',rows:'5','aria-label':'送る文'}),status=element('p','道や答えは含みません。',{id:'share-status',role:'status'});field.value=text;body.append(field,status);
+  if(typeof navigator.share==='function')actions.append(button('送る',async()=>{
+    try{await navigator.share({text});}catch(error){if(error?.name!=='AbortError')status.textContent='送る画面を開けませんでした。「コピー」をお使いください。';}
+  },{id:'share-send'}));
+  actions.append(button('コピー',async()=>{
+    try{await navigator.clipboard.writeText(text);status.textContent='コピーしました。送りたい場所に貼り付けてください。';}
+    catch{field.focus();field.select();status.textContent='自動でコピーできませんでした。選ばれている文をコピーしてください。';}
+  },{id:'share-copy'}),button('戻る',back));
+}
 // The next recommendation is offered only after today's problem is cleared.
 function showSuggestion(){
   open('次の1問');dialog.classList.add('settings-dialog','next-suggestion');
+  const day=session.daily,today=day?dailyRecord(day):null;
+  if(today?.stars)body.append(element('p',`今日の一問 ${starText(today.stars)}`));
   let next=null;
   try{next=suggestNext(playLog.read(),catalog(),savedScores(),{turn:dayNumber(localDay()),exclude:session.challenge?.set});}catch(error){$('dialog-error').textContent=error.message;}
   if(next){
@@ -562,6 +591,7 @@ function showSuggestion(){
     body.append(element('p',next.themeName,{class:'suggestion-theme'}),element('p',next.kind==='unplayed'?(next.first?'まだ遊んでいないテーマです。のぞいてみませんか？':'まだ見ていない問題があります。のぞいてみませんか？'):next.kind==='favorite'?'よく遊んでいるテーマです。好きな響きを、もう1問どうぞ。':next.kind==='growing'?'伸びしろのあるテーマです。もう一度挑戦してみませんか？':'100点まであと少しの問題があります。続きをどうぞ。'));
     actions.append(button(`${challengeLabel(stage)} ${stage.name}で遊ぶ`,()=>chooseMode(()=>replace({challengeId:next.challengeId,drawId:drawIdOf(next.problem)},{selectPlay:true}),{selectPlay:true})));
   }else body.append(element('p','今日の一問をクリアしました。また明日、新しい問題でお待ちしています。'));
+  if(today?.stars)actions.append(button('結果を送る',()=>shareDialog(showSuggestion,day)));
   actions.append(button('タイトルへ',showTitle),button('閉じる',close));fitDialogForm();
 }
 function currentClearReason(){
@@ -585,7 +615,7 @@ function renderClearToast() {
   if(clearToastRun!==run){clearToastRun=run;clearToastCircuit=session.circuit;}
   const perfect=perfectScore(session.result.score),time=session.result.evaluatedTime,score=displayScore(session.result.score);
   $('clear-next').disabled=storyTransition.pending;
-  $('clear-next').textContent=storyTransition.pending?'切替中':session.daily?'次の1問':choices.nextChallengeId?'次へ':!selectionPlay&&storyProgress.canEnd(choices.challengeId)?'エンディングへ':'課題一覧へ';
+  $('clear-next').textContent=storyTransition.pending?'切替中':session.daily?'次の1問':session.tour||choices.nextChallengeId?'次へ':!selectionPlay&&storyProgress.canEnd(choices.challengeId)?'エンディングへ':'課題一覧へ';
   $('clear-time-label').textContent=clearTimeLabel();$('clear-time').textContent=time+'秒';$('clear-score').textContent=score+'点';
   $('clear-time').setAttribute('aria-label',`${clearTimeLabel()} ${time}秒`);$('clear-score').setAttribute('aria-label',`スコア ${score}点`);
   toast.classList.toggle('perfect-clear',perfect);
@@ -626,7 +656,7 @@ function clearDetails(){
   if(!session.clearChoices)return;
   const sequence=['bell-sequence','return-pattern'].includes(session.runContext?.challenge?.type);
   outcomeDetails('クリアの結果',`${clearTimeLabel()}：${session.result.evaluatedTime}秒\nスコア：${displayScore(session.result.score)}点${currentClearReason()?'\n'+currentClearReason():''}${badgeText()?'\n'+badgeText():''}${sequence?'\n'+arrivalRowsText(failureArrivalData().rows):''}`);
-  actions.replaceChildren(button('もう一度',()=>{close();clearAction();}),button(session.daily?'次の1問':session.clearChoices.nextChallengeId?'次の課題へ':'課題一覧へ',()=>{close();clearAction(true);}));
+  actions.replaceChildren(button('もう一度',()=>{close();clearAction();}),button(session.daily?'次の1問':session.tour?'次の問題へ':session.clearChoices.nextChallengeId?'次の課題へ':'課題一覧へ',()=>{close();clearAction(true);}));
 }
 
 function dismissClear(){if(session.run)dismissedClears.add(session.run);render(false);}
@@ -651,6 +681,7 @@ function clearAction(next=false,{tailFinished=false}={}){
   stopRun();
   if(next){
     if(session.daily)showSuggestion();
+    else if(session.tour)nextTourProblem();
     else if(choices.nextChallengeId)replace({challengeId:choices.nextChallengeId},{storyMode:!selectionPlay&&storyProgress.active?{kind:'advance',clearedId:choices.challengeId}:null});
     else if(!selectionPlay&&storyProgress.finish(choices.challengeId)==='E')playStory('E');
     else chooseMode();
@@ -720,7 +751,7 @@ function chooseMode(after=null,{selectPlay=selectionPlay}={}) {
   const current=selectPlay&&$('title-screen').hidden&&session.mode==='challenge'?session.challenge:null;
   open('課題と自由');
   dialog.classList.add('challenge-dialog');
-  actions.append(button('自由へ',()=>replace({sampleId:'compare'})),button('閉じる',close));
+  actions.append(button('自由へ',()=>replace({sampleId:'compare'})),button('間隔めぐり',tourDialog),button('閉じる',close));
   let scores=[];
   try{scores=session.records.scores();}catch(error){$('dialog-error').textContent=error.message;}
   listPage(challenges,challenge=>{
@@ -752,6 +783,7 @@ function journey(){
   const all=badges(summary);
   const items=[
     dailyRow(summary),
+    tourRow(),
     {name:'バッジ',note:`遊んだ日 ${summary.days}日・100点 ${summary.perfect}問`,value:`${all.filter(badge=>badge.achieved).length} / ${all.length}`,open:()=>badgeList()},
     ...summary.themes.map(theme=>({name:theme.name,note:`100点 ${theme.perfect} / ${theme.total}問`,value:theme.practice?TENDENCIES[theme.tendency]:theme.perfect===theme.total?'達成':theme.played?'':'まだ',tendency:theme.practice?theme.tendency:null,open:()=>themeDetails(theme.id)})),
   ];
@@ -762,9 +794,10 @@ function dailyRow(summary){
   return {name:'今日の一問',note:`${today.theme}・これまで ★${summary.dailyStars}`,value:record?starText(record.stars):'まだ',open:()=>{
     open('今日の一問');dialog.classList.add('settings-dialog','journey-theme');
     for(const line of [`今日のテーマは「${today.theme}」です。${record?`${record.tries}回挑戦して ${starText(record.stars)}。`:''}`,'同じ日は、だれが遊んでも同じ問題です。何度でも挑戦できます。','クリアで★、100点で★★、1回目の鐘で100点なら★★★。',`これまでに${summary.dailyClears}日クリアしました。休んでも減りません。`])body.append(element('p',line));
-    actions.append(button('今日の一問で遊ぶ',startDaily),button('戻る',journey));fitDialogForm();
+    actions.append(button('今日の一問で遊ぶ',startDaily));if(record?.stars)actions.append(button('結果を送る',()=>shareDialog(journey)));actions.append(button('戻る',journey));fitDialogForm();
   }};
 }
+function tourRow(){const state=currentTourState(null);return {name:'間隔めぐり',note:`クリア ${state.cleared} / ${state.total}問`,value:`100点 ${state.perfect}`,open:tourDialog};}
 function badgeList(){
   open('バッジ');dialog.classList.add('challenge-dialog','journey-dialog');
   // Closest goals first, then everything already collected.
@@ -794,6 +827,7 @@ function themeDetails(id){
 }
 function moveStage(direction){
   if(!selectionPlay||session.daily||session.mode!=='challenge'||session.guide||startPrelude)return;
+  if(session.tour){const problem=tourProblems()[currentTourIndex()+direction];if(problem)openTourProblem(problem);return;}
   const target=challenges[challenges.findIndex(item=>item.id===session.challenge.id)+direction];
   if(target)chooseMode(()=>replace({challengeId:target.id}),{selectPlay:true});
 }
@@ -931,6 +965,7 @@ function menu() {
     ['タイトルへ',showTitle],
     ['おはなし',storyGallery],
     ['今日の一問',startDaily],
+    ['間隔めぐり',()=>chooseMode(tourDialog)],
     ['課題と自由',chooseMode],
     ['あゆみ',journey],
     ['操作の案内',()=>{close();session.beginGuide();tutorialExample=false;message='';render();}],
@@ -946,7 +981,7 @@ function menu() {
   if(!session.editable)items.unshift(['停止して編集へ',()=>{session.stop();chime.stop('stopped',{preserveTap:true});message='';close();}]);
   const short=['遊ぶ','案内','一覧','回路','結果','成績','更新'];
   const aliases=new Map(['課題と自由','操作の案内','点と道の一覧','保存回路','実行結果を書き出す','成績未保存を再試行','オフラインと更新'].map((name,index)=>[name,short[index]]));
-  [['タイトルへ','表紙'],['今日の一問','今日'],['おはなし','物語'],['あゆみ','歩み'],['表示・演出','演出'],['音声・レイテンシ','音声'],['回路を保存','保存'],['回路ファイルを書き出す','出力'],['回路ファイルを読む','読込'],['停止して編集へ','停止'],...samples.map((sample,index)=>[sample.name,index?'循環':'比較'])].forEach(([name,label])=>aliases.set(name,label));
+  [['タイトルへ','表紙'],['今日の一問','今日'],['間隔めぐり','間隔'],['おはなし','物語'],['あゆみ','歩み'],['表示・演出','演出'],['音声・レイテンシ','音声'],['回路を保存','保存'],['回路ファイルを書き出す','出力'],['回路ファイルを読む','読込'],['停止して編集へ','停止'],...samples.map((sample,index)=>[sample.name,index?'循環':'比較'])].forEach(([name,label])=>aliases.set(name,label));
   dialog.classList.add('menu-dialog');body.className='menu-grid';
   const entries=items.map(([name,action])=>button(name,action));body.append(...entries);actions.append(button('閉じる',close));
   const layout=()=>{
@@ -1383,7 +1418,7 @@ function showConditions(){
   const returning=session.mode==='challenge'&&challenge.type==='return-pattern';
   fullText('現在の条件',detail+(returning?`\n最初の${challenge.count}回を比べ、指定回数に届いたら光を自動で止めます。光を星へ戻し、星でもう一度分岐させてください。間隔は指定した秒数との完全一致です。満点は指定回数目の到達が${challenge.baseline}秒の配線です。星の処理秒数は戻ってきた光にだけかかります。`:session.mode==='challenge'&&challenge.type==='bell-sequence'?`\n各鐘の最初の1回の到達を比べます。追加で鳴る分は順番・間隔の判定に含めません。同時到達は順番達成になりません。${challenge.intervals?'間隔は指定した秒数との完全一致で判定します。':''}`:''));
 }
-$('condition-info').addEventListener('click',()=>attempt(()=>selectionPlay&&session.mode==='challenge'&&!session.guide&&!session.daily?chooseMode():showConditions()));$('challenge-info').addEventListener('click',showConditions);
+$('condition-info').addEventListener('click',()=>attempt(()=>selectionPlay&&session.mode==='challenge'&&!session.guide&&!session.daily&&!session.tour?chooseMode():showConditions()));$('challenge-info').addEventListener('click',showConditions);
 $('stage-previous').addEventListener('click',()=>attempt(()=>moveStage(-1)));
 $('stage-next').addEventListener('click',()=>attempt(()=>moveStage(1)));
 $('result-info').addEventListener('click',()=>session.result?.state==='failed'?failureDetails('実行状況',$('result').textContent+'\n'+failureResultText()):fullText('実行状況',$('result').textContent+(currentClearReason()?'\n'+currentClearReason():'')+(badgeText()?'\n'+badgeText():'')+(session.runContext?.challenge?.type==='bell-sequence'?'\n'+arrivalRowsText(failureArrivalData().rows):'')));

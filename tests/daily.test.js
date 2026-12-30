@@ -36,7 +36,7 @@ test('今日の一問は指定した出題で始まり、再挑戦でも変わ�
 test('星はクリア・100点・一回目の100点で分け、下がらず、翌日は別に数える',()=>{
   const log=new PlayLog(store()),play=(day,cleared,perfect)=>log.record([{problem:'x',cleared,perfect,daily:day}],{day,catalog:themes});
   play('2027-01-01',false,false);assert.equal(log.read().daily['2027-01-01'].stars,0);play('2027-01-01',true,false);assert.equal(log.read().daily['2027-01-01'].stars,1);play('2027-01-01',true,true);assert.equal(log.read().daily['2027-01-01'].stars,2);play('2027-01-01',true,false);
-  assert.deepEqual(log.read().daily['2027-01-01'],{problem:'x',tries:4,stars:2});play('2027-01-20',true,true);assert.equal(log.read().daily['2027-01-20'].stars,3);
+  assert.deepEqual(log.read().daily['2027-01-01'],{problem:'x',tries:4,stars:2,perfectAt:3});play('2027-01-20',true,true);assert.equal(log.read().daily['2027-01-20'].stars,3);
   const summary=summarize(log.read(),themes);assert.equal(summary.dailyClears,2);assert.equal(summary.dailyStars,5);assert.equal(badges(summary).find(b=>b.id==='daily-7').value,2);assert.equal(starText(2),'★★☆');
 });
 test('0.110.0の記録をそのまま読み、日替わりの欄が壊れている時は上書きしない',()=>{

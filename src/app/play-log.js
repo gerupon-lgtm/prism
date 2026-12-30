@@ -18,7 +18,7 @@ export function localDay(date=new Date()){
 function validate(value){
   const valid=isObject(value)&&Array.isArray(value.days)&&value.days.every(isDay)&&isObject(value.problems)&&isObject(value.badges)&&Object.values(value.badges).every(isDay)&&
     Object.values(value.problems).every(item=>isObject(item)&&count(item.plays)&&item.plays>0&&count(item.clears)&&item.clears<=item.plays&&(item.perfectAt===null||count(item.perfectAt)&&item.perfectAt>0&&item.perfectAt<=item.plays));
-  const daily=value.daily===undefined||isObject(value.daily)&&Object.entries(value.daily).every(([day,item])=>isDay(day)&&isObject(item)&&typeof item.problem==='string'&&count(item.tries)&&item.tries>0&&count(item.stars)&&item.stars<=3);
+  const daily=value.daily===undefined||isObject(value.daily)&&Object.entries(value.daily).every(([day,item])=>isDay(day)&&isObject(item)&&typeof item.problem==='string'&&count(item.tries)&&item.tries>0&&count(item.stars)&&item.stars<=3&&(item.perfectAt===undefined||count(item.perfectAt)&&item.perfectAt>0&&item.perfectAt<=item.tries));
   if(!valid||!daily)throw new Error('遊んだ記録を読めません。元の記録は保持しています。');
   return value;
 }
@@ -46,7 +46,7 @@ export class PlayLog {
       if(outcome.daily){
         value.daily??={};
         const today=Object.hasOwn(value.daily,outcome.daily)&&value.daily[outcome.daily].problem===outcome.problem?value.daily[outcome.daily]:{problem:outcome.problem,tries:0,stars:0};
-        today.tries++;today.stars=Math.max(today.stars,dailyStars(outcome,today.tries));value.daily[outcome.daily]=today;
+        today.tries++;if(outcome.perfect&&today.stars<2)today.perfectAt=today.tries;today.stars=Math.max(today.stars,dailyStars(outcome,today.tries));value.daily[outcome.daily]=today;
       }
     }
     const earned=badges(summarize(value,catalog,scores)).filter(badge=>badge.achieved&&!Object.hasOwn(value.badges,badge.id));
@@ -104,6 +104,24 @@ export function badges(summary){
 // Prefer the stage with the fewest touched problems, then the fewest perfects.
 export function nextStage(theme){
   return [...theme.stages].sort((a,b)=>a.played/a.total-b.played/b.total||a.perfect/a.total-b.perfect/b.total)[0]?.id??null;
+}
+
+// Uncleared problems come first, then clears below 100. Order is kept from the
+// current place, so leaving and returning never sends the player back.
+export function tourState(value,scores,tour,current=null){
+  const best=new Map();for(const score of scores)best.set(score.challenge,best.get(score.challenge)||perfectScore(score.score));
+  const log=item=>Object.hasOwn(value.problems,item.problem)?value.problems[item.problem]:null;
+  const cleared=item=>best.has(item.problem)||(log(item)?.clears??0)>0,perfect=item=>Boolean(best.get(item.problem)||log(item)?.perfectAt);
+  const at=tour.findIndex(item=>item.problem===current),ordered=[...tour.slice(at+1),...tour.slice(0,Math.max(0,at))];
+  return {total:tour.length,cleared:tour.filter(cleared).length,perfect:tour.filter(perfect).length,index:at,next:ordered.find(item=>!cleared(item))??ordered.find(item=>!perfect(item))??null};
+}
+
+// The shared text never contains a route, a time or the day's perfect answer.
+export const SHARE_URL='https://prism.sikumilab.com/';
+export function shareText(day,theme,record){
+  const [,month,date]=day.split('-').map(Number),perfectAt=record.perfectAt??(record.stars===3?1:null);
+  const result=record.stars>=2?(perfectAt?`${perfectAt}回目で100点`:'100点'):`${record.tries}回挑戦してクリア`;
+  return `PRISM NOTES 今日の一問（${month}/${date}）\nテーマ：${theme}\n${starText(record.stars)} ${result}\n${SHARE_URL}`;
 }
 
 // One recommendation at a time. The turn rotates what is offered first, so a
