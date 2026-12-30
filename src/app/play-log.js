@@ -6,6 +6,7 @@ export const PLAY_LOG_VERSION=1;
 export const TENDENCY_MINIMUM=5;
 export const DAY_BADGES=Object.freeze([3,10,30,100]);
 export const PERFECT_BADGES=Object.freeze([10,50,100]);
+export const DAILY_BADGES=Object.freeze([7,30,100]);
 export const THEME_BADGES=Object.freeze([12,24,48]);
 
 const count=value=>Number.isSafeInteger(value)&&value>=0;
@@ -17,7 +18,8 @@ export function localDay(date=new Date()){
 function validate(value){
   const valid=isObject(value)&&Array.isArray(value.days)&&value.days.every(isDay)&&isObject(value.problems)&&isObject(value.badges)&&Object.values(value.badges).every(isDay)&&
     Object.values(value.problems).every(item=>isObject(item)&&count(item.plays)&&item.plays>0&&count(item.clears)&&item.clears<=item.plays&&(item.perfectAt===null||count(item.perfectAt)&&item.perfectAt>0&&item.perfectAt<=item.plays));
-  if(!valid)throw new Error('遊んだ記録を読めません。元の記録は保持しています。');
+  const daily=value.daily===undefined||isObject(value.daily)&&Object.entries(value.daily).every(([day,item])=>isDay(day)&&isObject(item)&&typeof item.problem==='string'&&count(item.tries)&&item.tries>0&&count(item.stars)&&item.stars<=3);
+  if(!valid||!daily)throw new Error('遊んだ記録を読めません。元の記録は保持しています。');
   return value;
 }
 
@@ -41,6 +43,11 @@ export class PlayLog {
       item.plays++;if(outcome.cleared)item.clears++;
       if(outcome.perfect&&item.perfectAt===null)item.perfectAt=item.plays;
       value.problems[outcome.problem]=item;
+      if(outcome.daily){
+        value.daily??={};
+        const today=Object.hasOwn(value.daily,outcome.daily)&&value.daily[outcome.daily].problem===outcome.problem?value.daily[outcome.daily]:{problem:outcome.problem,tries:0,stars:0};
+        today.tries++;today.stars=Math.max(today.stars,dailyStars(outcome,today.tries));value.daily[outcome.daily]=today;
+      }
     }
     const earned=badges(summarize(value,catalog,scores)).filter(badge=>badge.achieved&&!Object.hasOwn(value.badges,badge.id));
     for(const badge of earned)value.badges[badge.id]=day;
@@ -49,26 +56,31 @@ export class PlayLog {
   }
 }
 
+// One star for a clear, two for 100 points, three for 100 on the first ring.
+export function dailyStars(outcome,tries){return outcome.perfect?tries===1?3:2:outcome.cleared?1:0;}
+export const starText=stars=>'★'.repeat(stars)+'☆'.repeat(3-stars);
+
 // catalog: [{id,name,stages:[{id,problems:[scoreId]}]}]. Existing best scores
 // count as played/perfect problems, but have no number of attempts.
 export function summarize(value,catalog,scores=[]){
   const best=new Map();for(const score of scores)best.set(score.challenge,best.get(score.challenge)||perfectScore(score.score));
   const themes=catalog.map(theme=>{
-    const result={id:theme.id,name:theme.name,practice:theme.practice!==false,total:0,played:0,perfect:0,recorded:0,recordedPerfect:0,tries:0,stages:[]};
+    const result={id:theme.id,name:theme.name,practice:theme.practice!==false,total:0,played:0,perfect:0,recorded:0,recordedPerfect:0,plays:0,tries:0,stages:[]};
     for(const stage of theme.stages){
       const item={id:stage.id,total:stage.problems.length,played:0,perfect:0};
       for(const problem of stage.problems){
         const log=Object.hasOwn(value.problems,problem)?value.problems[problem]:null;
         if(log||best.has(problem))item.played++;
         if(log?.perfectAt||best.get(problem))item.perfect++;
-        if(log){result.recorded++;if(log.perfectAt){result.recordedPerfect++;result.tries+=log.perfectAt;}}
+        if(log){result.recorded++;result.plays+=log.plays;if(log.perfectAt){result.recordedPerfect++;result.tries+=log.perfectAt;}}
       }
       result.total+=item.total;result.played+=item.played;result.perfect+=item.perfect;result.stages.push(item);
     }
     result.averageTries=result.recordedPerfect?result.tries/result.recordedPerfect:null;
     result.tendency=tendency(result);return result;
   });
-  return {days:value.days.length,perfect:themes.reduce((sum,theme)=>sum+theme.perfect,0),themes,earned:value.badges};
+  const daily=Object.values(value.daily??{});
+  return {dailyClears:daily.filter(item=>item.stars>0).length,dailyStars:daily.reduce((sum,item)=>sum+item.stars,0),days:value.days.length,perfect:themes.reduce((sum,theme)=>sum+theme.perfect,0),themes,earned:value.badges};
 }
 function tendency(theme){
   if(!theme.played)return 'unplayed';
@@ -79,10 +91,11 @@ function tendency(theme){
   return 'steady';
 }
 export function badges(summary){
-  const make=(id,name,value,target)=>({id,name,unit:id.startsWith('days-')?'日':'問',value:Math.min(value,target),target,achieved:value>=target||Object.hasOwn(summary.earned,id),day:summary.earned[id]??null});
+  const make=(id,name,value,target)=>({id,name,unit:/^(days|daily)-/.test(id)?'日':'問',value:Math.min(value,target),target,achieved:value>=target||Object.hasOwn(summary.earned,id),day:summary.earned[id]??null});
   const practice=summary.themes.filter(theme=>theme.practice),total=practice.reduce((sum,theme)=>sum+theme.total,0);
   return [
     ...DAY_BADGES.map(target=>make(`days-${target}`,`${target}日あそんだ`,summary.days,target)),
+    ...DAILY_BADGES.map(target=>make(`daily-${target}`,`今日の一問を${target}日クリア`,summary.dailyClears,target)),
     ...PERFECT_BADGES.map(target=>make(`perfect-${target}`,`${target}問で100点`,summary.perfect,target)),
     make('perfect-all',`実践${total}問すべて100点`,practice.reduce((sum,theme)=>sum+theme.perfect,0),total),
     ...practice.flatMap(theme=>THEME_BADGES.map(target=>make(`theme-${theme.id}-${target}`,`${theme.name}：${target}問で100点`,theme.perfect,target))),
@@ -91,4 +104,31 @@ export function badges(summary){
 // Prefer the stage with the fewest touched problems, then the fewest perfects.
 export function nextStage(theme){
   return [...theme.stages].sort((a,b)=>a.played/a.total-b.played/b.total||a.perfect/a.total-b.perfect/b.total)[0]?.id??null;
+}
+
+// One recommendation at a time. The turn rotates what is offered first, so a
+// player is neither pushed only at weak themes nor kept only in familiar ones.
+export const SUGGESTION_KINDS=Object.freeze(['unplayed','favorite','growing']);
+export function suggestNext(value,catalog,scores=[],{turn=0,exclude=null}={}){
+  const summary=summarize(value,catalog,scores),all=summary.themes.filter(theme=>theme.practice&&theme.perfect<theme.total);
+  // Prefer a different theme from the one just played while another remains.
+  const themes=all.length>1?all.filter(theme=>theme.id!==exclude):all;
+  if(!themes.length)return null;
+  const least=(list,key)=>[...list].sort((a,b)=>key(a)-key(b))[0];
+  const finders={
+    unplayed:()=>themes.find(theme=>!theme.played)??least(themes.filter(theme=>theme.played<theme.total),theme=>theme.played),
+    favorite:()=>least(themes.filter(theme=>theme.plays>=TENDENCY_MINIMUM),theme=>-theme.plays),
+    growing:()=>least(themes.filter(theme=>theme.tendency==='growing'),theme=>theme.recordedPerfect/theme.recorded),
+  };
+  const start=((turn%SUGGESTION_KINDS.length)+SUGGESTION_KINDS.length)%SUGGESTION_KINDS.length;
+  let kind=null,theme=null;
+  for(let i=0;i<SUGGESTION_KINDS.length&&!theme;i++){kind=SUGGESTION_KINDS[(start+i)%SUGGESTION_KINDS.length];theme=finders[kind]()??null;}
+  if(!theme){kind='continue';theme=least(themes,item=>item.perfect);}
+  const perfect=new Set(scores.filter(score=>perfectScore(score.score)).map(score=>score.challenge)),scored=new Set(scores.map(score=>score.challenge));
+  const log=problem=>Object.hasOwn(value.problems,problem)?value.problems[problem]:null;
+  const touched=problem=>Boolean(log(problem))||scored.has(problem),done=problem=>Boolean(log(problem)?.perfectAt)||perfect.has(problem);
+  const problems=[...theme.stages].sort((a,b)=>a.played/a.total-b.played/b.total).flatMap(stage=>catalog.find(item=>item.id===theme.id).stages.find(item=>item.id===stage.id).problems.map(problem=>({challengeId:stage.id,problem})));
+  const fresh=problems.find(item=>!touched(item.problem)),retry=problems.find(item=>touched(item.problem)&&!done(item.problem));
+  const pick=(kind==='growing'?retry??fresh:fresh??retry);
+  return {kind,themeId:theme.id,themeName:theme.name,first:!theme.played,...pick};
 }

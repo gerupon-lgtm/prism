@@ -11,12 +11,15 @@ export function challengeProblemIds(authored){
   return bankFor(authored).map(item=>challengeScoreId({...authored,draw:{id:item.id}}));
 }
 
-export function drawChallenge(authored,{previousId=null,random=Math.random}={}){
+export function drawIdOf(problem){return problem.split('/random-')[1]?.replace(/^\d+-/,'')??null;}
+
+export function drawChallenge(authored,{previousId=null,random=Math.random,drawId=null}={}){
   if(Number(authored.id.slice(1))<=6)return structuredClone(authored);
   const bank=bankFor(authored);
   if(!bank?.length)throw new Error('この課題の検査済み出題がありません。');
+  if(drawId!==null&&!bank.some(item=>item.id===drawId))throw new Error('指定された出題が見つかりません。');
   const previous=bank.find(item=>item.id===previousId);
-  const choices=bank.length>1?bank.filter(item=>previous?.family===undefined?item.id!==previousId:item.family!==previous.family):bank;
+  const choices=drawId!==null?bank.filter(item=>item.id===drawId):bank.length>1?bank.filter(item=>previous?.family===undefined?item.id!==previousId:item.family!==previous.family):bank;
   if(!choices.length)throw new Error('異なる満点配線の出題がありません。');
   const value=random();
   if(!Number.isFinite(value)||value<0||value>=1)throw new Error('出題の抽選に失敗しました。');

@@ -18,7 +18,7 @@ const challengeById = id => {
   if (!challenge) throw new Error('課題が見つかりません。');
   return challenge;
 };
-const stateFields = ['mode','challenge','circuit','name','dirty','run','runContext','result','cases','replayCase','selection','view'];
+const stateFields = ['daily','mode','challenge','circuit','name','dirty','run','runContext','result','cases','replayCase','selection','view'];
 
 // Owns the user's editing and running state. No DOM, audio, or wall clock here.
 export class Session {
@@ -41,6 +41,8 @@ export class Session {
     this.pendingScores = new Map();
     this.scoreErrors = new Map();
     this.playOutcomes = [];
+    // The calendar day while playing 「今日の一問」, otherwise null.
+    this.daily = null;
     this.guide = null;
     this.saveRevision = 0;
   }
@@ -225,10 +227,10 @@ export class Session {
       else if (choice !== 'discard') throw new Error('読み込み前の保存方法を選んでください。');
     }
     if(next.mode==='challenge'){
-      next.challenge=drawChallenge(next.challenge,{previousId:this.lastDraws.get(next.challenge.id),random:this.random});
+      next.challenge=drawChallenge(next.challenge,{previousId:this.lastDraws.get(next.challenge.id),random:this.random,drawId:request.drawId??null});
       next.circuit=createCircuit(challengeCircuit(next.challenge)).raw;
     }
-    Object.assign(this,next,{dirty:false,run:null,timeoutMotionRun:null,runContext:null,result:null,cases:[],replayCase:null,selection:null,view:{zoom:1,panX:0,panY:0,recordPage:0,casePage:0}});
+    Object.assign(this,next,{daily:next.mode==='challenge'?request.daily??null:null,dirty:false,run:null,timeoutMotionRun:null,runContext:null,result:null,cases:[],replayCase:null,selection:null,view:{zoom:1,panX:0,panY:0,recordPage:0,casePage:0}});
     if(next.challenge?.draw)this.lastDraws.set(next.challenge.id,next.challenge.draw.id);
     return true;
   }
@@ -269,7 +271,7 @@ export class Session {
       if(this.guide.mode==='challenge'&&this.guide.step===3){this.guide.step=2;this.guide.comparison=null;this.guide.comparisonRun=null;}
       this.guide.run=run;this.guide.runStep=this.guide.step;
     }
-    this.runContext = {mode:this.mode,challenge:copy(this.challenge),original,guide:this.guide !== null,phaseOffset:phaseScale.format(offset)};
+    this.runContext = {mode:this.mode,challenge:copy(this.challenge),original,guide:this.guide !== null,daily:this.daily,phaseOffset:phaseScale.format(offset)};
     this.view.recordPage = 0; this.result = null;
     this.completeReturnPattern();
     this.evaluate();
@@ -416,11 +418,11 @@ export class Session {
   // One decided run is one play. The UI saves these after the run has stopped,
   // so history can never delay the simulation or block a score.
   notePlay() {
-    const {challenge,guide,mode,played}=this.runContext;
+    const {challenge,guide,mode,played,daily}=this.runContext;
     if(mode!=='challenge'||guide||played)return;
     this.runContext.played=true;
     const cleared=this.result.state==='achieved';
-    this.playOutcomes.push({problem:challengeScoreId(challenge),cleared,perfect:cleared&&perfectScore(this.result.score)});
+    this.playOutcomes.push({problem:challengeScoreId(challenge),cleared,perfect:cleared&&perfectScore(this.result.score),...(daily?{daily}:{})});
   }
   scoreKey(challenge) { return `${challengeScoreId(challenge)}/${challenge.type}@1`; }
   offerScore(challenge, score) {
@@ -455,7 +457,7 @@ export class Session {
     const challenge=mode==='challenge'?tutorialChallenge('route'):null;
     const replacement = mode === 'free' ? this.replacement({sampleId:'compare'}) : {mode:'challenge',challenge,circuit:createCircuit(challengeCircuit(challenge)).raw,name:''};
     this.timeoutMotionRun=null;
-    Object.assign(this,replacement,{dirty:false,run:null,runContext:null,result:null,cases:[],replayCase:null,selection:null,view:{zoom:1,panX:0,panY:0,recordPage:0,casePage:0}});
+    Object.assign(this,replacement,{daily:null,dirty:false,run:null,runContext:null,result:null,cases:[],replayCase:null,selection:null,view:{zoom:1,panX:0,panY:0,recordPage:0,casePage:0}});
     this.guide = {mode,revision:mode==='challenge'?2:1,step:0,readyToFinish:false,backup,...(mode==='challenge'?{lesson:'route',firstResult:null,comparison:null}: {})};
   }
   nextGuideLesson() {
