@@ -88,6 +88,6 @@ test('0秒の移動途中で負荷停止しても粒の描画で0除算しない
   const previous=globalThis.document,parts=[];globalThis.document={createElementNS:()=>({attrs:{},setAttribute(k,v){this.attrs[k]=v;},append(){}})};
   t.after(()=>{if(previous===undefined)delete globalThis.document;else globalThis.document=previous;});
   const curve={a:{x:0,y:0},b:{x:100,y:100},control:{x:50,y:50}};
-  const b={session:{run},particleLayer:{replaceChildren(){},append:p=>parts.push(p)},updateGoalMarkers(){},world:{querySelectorAll:()=>[]},timeLayoutSignature:'',curves:new Map(run.circuit.raw.edges.map(e=>[e.id,curve])),onCurve:Board.prototype.onCurve};
+  const b={session:{run},particleLayer:{replaceChildren(){},append:p=>parts.push(p)},updateGoalMarkers(){},updateScoredRoute(){},world:{querySelectorAll:()=>[]},timeLayoutSignature:'',curves:new Map(run.circuit.raw.edges.map(e=>[e.id,curve])),onCurve:Board.prototype.onCurve};
   assert.doesNotThrow(()=>Board.prototype.particles.call(b));assert(parts.some(p=>p.attrs.transform==='translate(100 100)'));
 });

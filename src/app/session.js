@@ -1,7 +1,7 @@
 import { createCircuit } from '../core/circuit.js';
 import { Simulation } from '../core/simulation.js';
 import { TimeScale } from '../core/time.js';
-import { faultCases, worstFault, timeScore, timeHopScore, compareScores } from '../core/evaluation.js';
+import { faultCases, worstFault, timeScore, timeHopScore, compareScores, perfectScore } from '../core/evaluation.js';
 import { circuitFile, readCircuitFile, resultFile } from '../core/storage.js';
 import { challenges, challengeCircuit } from '../content/challenges.js';
 import { drawChallenge } from '../content/challenge-draw.js';
@@ -40,6 +40,7 @@ export class Session {
     this.view = { zoom:1, panX:0, panY:0, recordPage:0, casePage:0 };
     this.pendingScores = new Map();
     this.scoreErrors = new Map();
+    this.playOutcomes = [];
     this.guide = null;
     this.saveRevision = 0;
   }
@@ -297,7 +298,7 @@ export class Session {
     if(result.state==='pending')result.state='stopped';
     this.runContext.timeLimitResult={...result,timeLimitReached:true,reason:`動作上限${this.runContext.challenge.maxDuration}秒で時間切れになりました。記録を確認してつなぎ直せます。`};
     this.timeoutMotionRun=this.run.fork({includeRecords:false});
-    this.runContext.timeLimitReached=true;this.run.complete();this.evaluate();
+    this.runContext.timeLimitReached=true;this.run.complete();this.evaluate();this.notePlay();
   }
   completeReturnPattern() {
     const challenge=this.runContext?.challenge;
@@ -389,6 +390,7 @@ export class Session {
     if(state==='failed'&&!this.result.reason)this.result.reason=challenge.type==='delivery-all'?'必要な祭壇すべてに届く配線になっていません。':['edge-fault','prism-fault'].includes(challenge.type)?'故障するとゴールへ届かないケースがあります。':!arrival?'ゴールへ届く配線になっていません。':'到達回数または間隔が条件を満たしていません。';
     if(this.runContext.timeLimitReached){this.result.timeLimitReached=true;this.result.reason=`動作上限${challenge.maxDuration}秒で時間切れになりました。記録を確認してつなぎ直せます。`;}
     if (state === 'achieved' && score && !guide) this.offerScore(challenge,score);
+    if (['achieved','failed'].includes(state)) this.notePlay();
     this.advanceGuide(state,arrival);
     return this.result;
   }
@@ -410,6 +412,15 @@ export class Session {
     }else if(JSON.stringify(edges)!==JSON.stringify(guide.firstResult.edges)){
       guide.comparison=summary;guide.comparisonRun=this.run;guide.step=3;
     }
+  }
+  // One decided run is one play. The UI saves these after the run has stopped,
+  // so history can never delay the simulation or block a score.
+  notePlay() {
+    const {challenge,guide,mode,played}=this.runContext;
+    if(mode!=='challenge'||guide||played)return;
+    this.runContext.played=true;
+    const cleared=this.result.state==='achieved';
+    this.playOutcomes.push({problem:challengeScoreId(challenge),cleared,perfect:cleared&&perfectScore(this.result.score)});
   }
   scoreKey(challenge) { return `${challengeScoreId(challenge)}/${challenge.type}@1`; }
   offerScore(challenge, score) {

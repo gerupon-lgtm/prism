@@ -649,3 +649,18 @@ html:not(.device-landscape) #app.selection-play.text-enlarged:not(.compact) #sta
 
 /* The story gallery shares a row with Resume, preserving the title height. */
 .title-return{display:flex;gap:8px}.title-compact .title-return{grid-column:1/-1}
+
+/* The scored light's own route, shown only for a cleared run below 100. */
+.route-review .edge:not(.candidate):not(.scored-route) .edge-line,.route-review .edge:not(.candidate):not(.scored-route) .edge-core,.route-review .edge:not(.candidate):not(.scored-route) .edge-backdrop{opacity:.32}
+.route-review .edge.scored-route .edge-line{stroke:#ffdf8d;stroke-width:6px}
+.route-review .edge.scored-route .edge-core{stroke:#fffdf0;stroke-width:2.4px;opacity:1}
+#clear-toast #clear-reason,#clear-toast #clear-badge{margin:0 0 10px;text-align:center;line-height:1.5;overflow-wrap:anywhere}
+#clear-toast #clear-reason{color:#e6edf9}#clear-toast #clear-badge{color:#f5ddb0;font-weight:700}
+#clear-toast.compact-clear #clear-reason,#clear-toast.compact-clear #clear-badge{margin-bottom:6px;font-size:.857143rem}
+
+/* あゆみ: play history, tendencies and cumulative badges. */
+.journey-row[data-tendency=strong] strong{color:#f5d68d}.journey-row[data-tendency=growing] strong{color:#a9e0ee}.journey-row[data-tendency=unplayed] strong{color:#d8c8ff}
+.dialog-list .journey-badge{display:flex;align-items:center;gap:10px;padding:8px 12px;min-height:52px;border:1px solid #46546d;border-radius:9px;background:#141d30}
+.journey-badge[data-achieved=true]{border-color:#c3a158;background:#272b35}.journey-badge[data-achieved=true] .challenge-name{color:#f5ddb0}
+html.desktop-layout .journey-dialog .challenge-score small{font-size:13px}html.desktop-layout .journey-dialog .challenge-score strong{font-size:15px}
+.title-menu .title-return button{padding-inline:4px;white-space:nowrap;font-size:clamp(.8rem,4vw,1rem)}

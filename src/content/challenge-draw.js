@@ -2,11 +2,18 @@ import { randomVariants } from './random-variants.js';
 import { returnVariants } from './return-variants.js';
 import { mirrorVariants } from './mirror-variants.js';
 import { gateVariants } from './gate-variants.js';
-import { RANDOM_CHALLENGE_REVISION } from '../core/challenge-identity.js';
+import { RANDOM_CHALLENGE_REVISION,challengeScoreId } from '../core/challenge-identity.js';
+
+const bankFor=authored=>randomVariants[authored.id]??returnVariants[authored.id]??mirrorVariants[authored.id]??gateVariants[authored.id];
+// Every problem that a stage can currently draw, as used by the score records.
+export function challengeProblemIds(authored){
+  if(Number(authored.id.slice(1))<=6)return [challengeScoreId(authored)];
+  return bankFor(authored).map(item=>challengeScoreId({...authored,draw:{id:item.id}}));
+}
 
 export function drawChallenge(authored,{previousId=null,random=Math.random}={}){
   if(Number(authored.id.slice(1))<=6)return structuredClone(authored);
-  const bank=randomVariants[authored.id]??returnVariants[authored.id]??mirrorVariants[authored.id]??gateVariants[authored.id];
+  const bank=bankFor(authored);
   if(!bank?.length)throw new Error('この課題の検査済み出題がありません。');
   const previous=bank.find(item=>item.id===previousId);
   const choices=bank.length>1?bank.filter(item=>previous?.family===undefined?item.id!==previousId:item.family!==previous.family):bank;

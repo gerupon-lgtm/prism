@@ -1,4 +1,6 @@
 import { svg } from './svg.js';
+import { perfectScore } from '../core/evaluation.js';
+import { scoredRoute } from '../core/clear-insight.js';
 import { Scene,symbol,constellation,prismArrival,ARRIVAL_DURATION_MS } from './scene.js';
 import { Magnifier } from './magnifier.js';
 import { partName,objectName } from './labels.js';
@@ -563,11 +565,20 @@ export class Board {
       group.setAttribute('aria-label',group.dataset.baseLabel+(count?`、到達${count}回${last?'、最後の到達':''}`:''));
     }
   }
+  // After a cleared run below 100, keep the light's scored route readable. The
+  // mark belongs to the unchanged wiring and disappears with the first edit.
+  updateScoredRoute() {
+    const run=this.session.run,history=run&&this.goalHistories.get(run);
+    const visible=Boolean(run&&run.status==='stopped'&&history?.circuit===this.session.circuit&&this.session.clearChoices&&!perfectScore(this.session.result.score));
+    if(visible&&this.scoredRun!==run){this.scoredRun=run;this.scoredEdges=scoredRoute(run,this.session.runContext.challenge).edges;}
+    this.world.classList.toggle('route-review',visible);
+    for(const group of this.world.querySelectorAll('.edge'))group.classList.toggle('scored-route',visible&&this.scoredEdges.has(group.dataset.edge));
+  }
   particles() {
     this.particleLayer.replaceChildren();
     const official=this.session.run;
     const run=this.endingMotion&&this.endingMotion.source===official&&official?.status!=='stopped'?this.endingMotion.run:official;
-    this.updateGoalMarkers();
+    this.updateGoalMarkers();this.updateScoredRoute();
     if(!run||run.status==='stopped'){if(this.timeLayoutSignature!==''){const initial=this.timeLayoutSignature===null;this.timeLayoutSignature='';if(!this.stablePracticeLabels||initial)this.fitTimeLabels();}return;}
     const states=[];
     for(const group of this.world.querySelectorAll('[data-node]')){

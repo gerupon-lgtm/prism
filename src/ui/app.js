@@ -28,6 +28,9 @@ import { PARTS,PLAY_GUIDE,helpArt } from './help.js';
 import { tutorialContent } from './tutorial-content.js';
 import { TouchConfirm } from './touch-confirm.js';
 import { WireLimitNotice } from './wire-limit-notice.js';
+import { clearReason } from '../core/clear-insight.js';
+import { PlayLog,TENDENCY_MINIMUM,summarize,badges,nextStage } from '../app/play-log.js';
+import { challengeProblemIds } from '../content/challenge-draw.js';
 
 const $ = id => document.getElementById(id);
 function setText(id,value){const node=$(id);if(node.textContent!==value)node.textContent=value;}
@@ -54,6 +57,8 @@ function timingFor(run=session.run){
 }
 const audioComparison=new URL(location.href).searchParams.get('audioLatency');
 const session=new Session(new LocalRecords(storage)),chime=new Chime({latencyHint:['interactive','playback'].includes(audioComparison)?audioComparison:loadAudioLatency(storage)});
+const playLog=new PlayLog(storage);
+let playLogError='',newBadges=new WeakMap(),playCatalog=null;
 const storyProgress=new StoryProgress(challenges.map(challenge=>challenge.id));
 const storyTransition=new StoryTransition();
 let story=null,pendingStory=null;
@@ -211,7 +216,7 @@ function open(title,{naturalEnding=false}={}) {
   celebration.cancel();cancelStart();
   const preserveTail=naturalEnding&&session.run?.status==='stopped'&&session.run.exhausted;
   session.pause('dialog');chime.stop(preserveTail?'completed':'dialog',{preserveTap:true,preserveTail});clockAnchor=null;
-  $('dialog-title').textContent=title;dialog.classList.remove('menu-dialog','settings-dialog','time-dialog','challenge-dialog','motion-dialog','result-timing-dialog','help-dialog','mirror-intro','tutorial-clear-dialog');body.replaceChildren();body.className='';actions.replaceChildren();$('dialog-error').textContent='';$('dialog-info').hidden=true;dialogPage=null;dialogLayout=null;
+  $('dialog-title').textContent=title;dialog.classList.remove('menu-dialog','settings-dialog','time-dialog','challenge-dialog','motion-dialog','result-timing-dialog','help-dialog','mirror-intro','tutorial-clear-dialog','journey-dialog','journey-theme');body.replaceChildren();body.className='';actions.replaceChildren();$('dialog-error').textContent='';$('dialog-info').hidden=true;dialogPage=null;dialogLayout=null;
   document.body.classList.remove('input-focus');
   if(!dialog.open)dialog.showModal();render(false);
 }
@@ -320,6 +325,7 @@ function render(redraw=true,{records=true}={}) {
   const run=session.run;
   const startBlockedReason=session.editable?session.startBlockedReason:'';
   $('stage').inert=Boolean(startPrelude);$('stage').classList.toggle('launching',Boolean(startPrelude));
+  if(session.editable&&session.playOutcomes.length)savePlays();
   setText('play',startPrelude?'準備中':session.editable?'鐘を鳴らす':run.exhausted?'終了':run.status==='running'?'一時停止':'再開');
   $('play').disabled=session.editable?Boolean(startBlockedReason):run.exhausted;
   $('play').title=startBlockedReason||(!session.editable&&run?.exhausted?'動作は終了しています。停止で編集へ戻れます。':'');
@@ -519,6 +525,32 @@ function outcomeDetails(title,text){
   listPage(parts,part=>element('p',part,{class:'detail-value'}));actions.append(button('戻る',close));
 }
 
+// Themes follow the stage sets; problem identities follow the score records.
+function catalog(){
+  if(playCatalog)return playCatalog;
+  const themes=new Map();
+  for(const challenge of challenges){
+    if(!themes.has(challenge.set))themes.set(challenge.set,{id:challenge.set,name:challenge.setName,practice:challenge.set!=='intro',stages:[]});
+    themes.get(challenge.set).stages.push({id:challenge.id,problems:challengeProblemIds(challenge)});
+  }
+  return playCatalog=[...themes.values()];
+}
+function savedScores(){try{return session.records.scores();}catch{return [];}}
+function savePlays(){
+  const outcomes=session.playOutcomes.splice(0);
+  try{
+    const earned=playLog.record(outcomes,{catalog:catalog(),scores:savedScores()});
+    if(earned.length&&session.run)newBadges.set(session.run,earned);playLogError='';
+  }catch(error){playLogError=error.message||'遊んだ記録を保存できませんでした。';}
+}
+function currentClearReason(){
+  const context=session.runContext;
+  return session.clearChoices?clearReason(session.run,context.challenge,session.result,id=>partName(context.challenge.nodes.find(node=>node.id===id),context.challenge.nodes)):'';
+}
+function badgeText(){
+  const earned=newBadges.get(session.run);
+  return earned?.length?`バッジ獲得：${earned[0].name}${earned.length>1?` ほか${earned.length-1}個`:''}`:'';
+}
 function clearTimeLabel(){
   const type=session.runContext?.challenge?.type;
   if(type==='return-pattern')return '指定回数まで';
@@ -536,12 +568,15 @@ function renderClearToast() {
   $('clear-time-label').textContent=clearTimeLabel();$('clear-time').textContent=time+'秒';$('clear-score').textContent=score+'点';
   $('clear-time').setAttribute('aria-label',`${clearTimeLabel()} ${time}秒`);$('clear-score').setAttribute('aria-label',`スコア ${score}点`);
   toast.classList.toggle('perfect-clear',perfect);
+  const reason=currentClearReason(),badge=badgeText();setText('clear-reason',reason);setText('clear-badge',badge);
   const boardBox=$('board').getBoundingClientRect(),resultBox=$('result-line').getBoundingClientRect();
   const controls=[...document.querySelectorAll('#stage-controls button')].filter(e=>e.getClientRects().length).map(e=>e.getBoundingClientRect());
   const goals=[...$('board').querySelectorAll('.goal .node-symbol')].map(e=>{const r=e.getBoundingClientRect();return {left:Math.max(boardBox.left,r.left-54),right:Math.min(boardBox.right,r.right+54),top:Math.max(boardBox.top,r.top-90),bottom:Math.min(boardBox.bottom,r.bottom+54)};});
   for(const motif of $('board').querySelectorAll('.bell-constellation')){const r=motif.getBoundingClientRect();goals.push({left:r.left-6,right:r.right+6,top:r.top-6,bottom:r.bottom+6});}
   const overlap=(a,b)=>Math.max(0,Math.min(a.right,b.right)-Math.max(a.left,b.left))*Math.max(0,Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top));
-  for(const {area,compact,slim=false} of [{area:boardBox,compact:false},{area:boardBox,compact:true},{area:resultBox,compact:true,slim:true}]){
+  for(const {area,compact,slim=false,notes=false} of [{area:boardBox,compact:false,notes:true},{area:boardBox,compact:true,notes:true},{area:boardBox,compact:false},{area:boardBox,compact:true},{area:resultBox,compact:true,slim:true}]){
+    if(!notes&&!slim&&!reason&&!badge)continue;
+    $('clear-reason').hidden=!notes||!reason;$('clear-badge').hidden=!notes||!badge;
     const maximum=Math.min(420,innerWidth-16,area.width-8);
     for(const width of slim?[maximum,Math.min(180,maximum)]:[maximum]){
       if(width<40)continue;
@@ -568,7 +603,7 @@ function renderClearToast() {
 function clearDetails(){
   if(!session.clearChoices)return;
   const sequence=['bell-sequence','return-pattern'].includes(session.runContext?.challenge?.type);
-  outcomeDetails('クリアの結果',`${clearTimeLabel()}：${session.result.evaluatedTime}秒\nスコア：${displayScore(session.result.score)}点${sequence?'\n'+arrivalRowsText(failureArrivalData().rows):''}`);
+  outcomeDetails('クリアの結果',`${clearTimeLabel()}：${session.result.evaluatedTime}秒\nスコア：${displayScore(session.result.score)}点${currentClearReason()?'\n'+currentClearReason():''}${badgeText()?'\n'+badgeText():''}${sequence?'\n'+arrivalRowsText(failureArrivalData().rows):''}`);
   actions.replaceChildren(button('もう一度',()=>{close();clearAction();}),button(session.clearChoices.nextChallengeId?'次の課題へ':'課題一覧へ',()=>{close();clearAction(true);}));
 }
 
@@ -677,6 +712,54 @@ function chooseMode(after=null,{selectPlay=selectionPlay}={}) {
     row.append(name,score);return row;
   },'まだありません。',{group:challenge=>challenge.set,initialItem:challenges.find(item=>item.id===current?.id)});
 }
+const TENDENCIES={unplayed:'まだ',collecting:'記録中',strong:'得意',growing:'伸びしろ',steady:'いい調子'};
+function journeySummary(){return summarize(playLog.read(),catalog(),savedScores());}
+function journeyRow(name,note,value,action,attributes={}){
+  const row=button(`${name}　${note}　${value}`,action,{class:'challenge-row journey-row',...attributes});row.replaceChildren();
+  const score=element('span','',{class:'challenge-score'});score.append(element('small',note),element('strong',value));
+  row.append(element('span',name,{class:'challenge-name'}),score);return row;
+}
+function journey(){
+  if(session.editable&&session.playOutcomes.length)savePlays();
+  open('あゆみ');dialog.classList.add('challenge-dialog','journey-dialog');
+  actions.append(button('閉じる',close));
+  let summary;
+  try{summary=journeySummary();$('dialog-error').textContent=playLogError;}
+  catch(error){body.append(element('p',error.message));return;}
+  const all=badges(summary);
+  const items=[
+    {name:'バッジ',note:`遊んだ日 ${summary.days}日・100点 ${summary.perfect}問`,value:`${all.filter(badge=>badge.achieved).length} / ${all.length}`,open:()=>badgeList()},
+    ...summary.themes.map(theme=>({name:theme.name,note:`100点 ${theme.perfect} / ${theme.total}問`,value:theme.practice?TENDENCIES[theme.tendency]:theme.perfect===theme.total?'達成':theme.played?'':'まだ',tendency:theme.practice?theme.tendency:null,open:()=>themeDetails(theme.id)})),
+  ];
+  listPage(items,item=>journeyRow(item.name,item.note,item.value,item.open,item.tendency?{'data-tendency':item.tendency}:{}));
+}
+function badgeList(){
+  open('バッジ');dialog.classList.add('challenge-dialog','journey-dialog');
+  // Closest goals first, then everything already collected.
+  const all=badges(journeySummary()).map((badge,index)=>({...badge,index})).sort((a,b)=>a.achieved-b.achieved||b.value/b.target-a.value/a.target||a.index-b.index);
+  listPage(all,badge=>{
+    const row=element('div','',{class:'challenge-row journey-badge','data-achieved':String(badge.achieved)}),score=element('span','',{class:'challenge-score'});
+    score.append(element('small',badge.achieved?(badge.day?.replaceAll('-','/')??''):'あと'),element('strong',badge.achieved?'獲得':`${badge.target-badge.value}${badge.unit}`));
+    row.append(element('span',`${badge.achieved?'★':'☆'} ${badge.name}`,{class:'challenge-name'}),score);return row;
+  });
+  actions.append(button('戻る',journey),button('閉じる',close));
+}
+function themeDetails(id){
+  const theme=journeySummary().themes.find(item=>item.id===id),stage=challenges.find(item=>item.id===nextStage(theme));
+  open(theme.name);dialog.classList.add('settings-dialog','journey-theme');
+  const lines=[`${theme.total}問のうち、遊んだのは${theme.played}問、100点は${theme.perfect}問です。`];
+  if(theme.practice)lines.push({
+    unplayed:'まだ遊んでいないテーマです。のぞいてみませんか？',
+    collecting:`あと${TENDENCY_MINIMUM-theme.recorded}問遊ぶと、得意かどうかの傾向がわかります。`,
+    strong:'得意なテーマです。少ない回数で100点に届いています。',
+    growing:'伸びしろのあるテーマです。もう一度挑戦すると、新しい道が見つかるかもしれません。',
+    steady:'いい調子です。このまま100点を増やしていきましょう。',
+  }[theme.tendency]);
+  if(theme.averageTries!==null)lines.push(`100点までの平均：${theme.averageTries.toFixed(1)}回（記録を始めてから）`);
+  for(const line of lines)body.append(element('p',line));
+  actions.append(button(`${challengeLabel(stage)} ${stage.name}で遊ぶ`,()=>chooseMode(()=>replace({challengeId:stage.id},{selectPlay:true}))),button('戻る',journey));
+  fitDialogForm();
+}
 function moveStage(direction){
   if(!selectionPlay||session.mode!=='challenge'||session.guide||startPrelude)return;
   const target=challenges[challenges.findIndex(item=>item.id===session.challenge.id)+direction];
@@ -723,7 +806,7 @@ function maybeMirrorIntro(){
 function layoutTitle(width,height) {
   const compact=height<360||parseFloat(getComputedStyle(document.documentElement).fontSize)>=20;
   $('title-screen').classList.toggle('title-compact',compact);
-  for(const [id,full,short] of [['title-start','連続プレイ','開始'],['title-challenges','選択プレイ','選択'],['title-free','自由作成','自由'],['title-tutorial','チュートリアル','案内'],['title-parts','パーツの説明','部品'],['title-about','遊び方と概要','概要'],['title-story','おはなし','物語'],['title-resume','プレイ画面へ','続き']]){
+  for(const [id,full,short] of [['title-start','連続プレイ','開始'],['title-challenges','選択プレイ','選択'],['title-free','自由作成','自由'],['title-tutorial','チュートリアル','案内'],['title-parts','パーツの説明','部品'],['title-about','遊び方と概要','概要'],['title-story','おはなし','物語'],['title-journey','あゆみ','歩み'],['title-resume','プレイ画面へ','続き']]){
     $(id).textContent=compact?short:full;$(id).setAttribute('aria-label',full);
   }
   updateNotice();
@@ -816,6 +899,7 @@ function menu() {
     ['タイトルへ',showTitle],
     ['おはなし',storyGallery],
     ['課題と自由',chooseMode],
+    ['あゆみ',journey],
     ['操作の案内',()=>{close();session.beginGuide();tutorialExample=false;message='';render();}],
     ['点と道の一覧',objects],
     ['保存回路',slots],
@@ -1269,7 +1353,7 @@ function showConditions(){
 $('condition-info').addEventListener('click',()=>attempt(()=>selectionPlay&&session.mode==='challenge'&&!session.guide?chooseMode():showConditions()));$('challenge-info').addEventListener('click',showConditions);
 $('stage-previous').addEventListener('click',()=>attempt(()=>moveStage(-1)));
 $('stage-next').addEventListener('click',()=>attempt(()=>moveStage(1)));
-$('result-info').addEventListener('click',()=>session.result?.state==='failed'?failureDetails('実行状況',$('result').textContent+'\n'+failureResultText()):fullText('実行状況',$('result').textContent+(session.runContext?.challenge?.type==='bell-sequence'?'\n'+arrivalRowsText(failureArrivalData().rows):'')));
+$('result-info').addEventListener('click',()=>session.result?.state==='failed'?failureDetails('実行状況',$('result').textContent+'\n'+failureResultText()):fullText('実行状況',$('result').textContent+(currentClearReason()?'\n'+currentClearReason():'')+(badgeText()?'\n'+badgeText():'')+(session.runContext?.challenge?.type==='bell-sequence'?'\n'+arrivalRowsText(failureArrivalData().rows):'')));
 $('play').addEventListener('click',()=>attempt(play));$('stop').addEventListener('click',()=>attempt(()=>{
   if(storyTransition.pending){storyTransition.cancel();celebration.cancel();chime.stop('story-wait-cancel',{preserveTap:true});clockAnchor=null;message='物語へ進む予約を取り消しました。';render(false);}
   else stopRun();
@@ -1290,6 +1374,7 @@ $('update-notice').addEventListener('click',()=>attempt(requestUpdate));
 $('title-update').addEventListener('click',()=>attempt(requestUpdate));
 $('title-start').addEventListener('click',()=>attempt(()=>chooseMode(()=>replace({challengeId:challenges[0].id},{selectPlay:false,storyMode:{kind:'start'}}))));
 $('title-story').addEventListener('click',()=>attempt(storyGallery));
+$('title-journey').addEventListener('click',()=>attempt(journey));
 $('title-challenges').addEventListener('click',()=>attempt(()=>chooseMode(null,{selectPlay:true})));
 $('title-free').addEventListener('click',()=>attempt(()=>chooseMode(()=>replace({sampleId:'compare'}))));
 $('title-tutorial').addEventListener('click',()=>attempt(tutorial));
@@ -1338,6 +1423,14 @@ $('mirror-right').addEventListener('click',()=>attempt(()=>board.turnMirror(1)))
 $('mirror-done').addEventListener('click',()=>{board.cancelAll();board.render();render(false);});
 document.addEventListener('keydown',event=>{if(story?.active||event.key!=='Escape')return;if(wireDelete.open){event.preventDefault();cancelWireDelete();}else if(!dialog.open&&session.view.recordsOpen){event.preventDefault();$('close-records').click();}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){storyTransition.cancel();board.cancelAll();cancelWireDelete();celebration.cancel();cancelStart();session.pause('hidden');chime.stop();clockAnchor=null;render(false);}else{if(session.guide)render(false);scheduleConditionCue();scheduleTutorialClear();}});
+// A tab closed during the short ending wait must not lose the decided run.
+window.addEventListener('pagehide',()=>{if(session.playOutcomes.length)savePlays();});
+// Touching the board means the player wants the wires, not the result card. The
+// same gesture continues to the board; the reason stays in 「結果を見る」.
+$('board').addEventListener('pointerdown',()=>{
+  if(!$('clear-toast').hidden)dismissedClears.add(session.run);else if(!$('failure-toast').hidden)dismissedFailures.add(session.run);else return;
+  $('clear-toast').hidden=true;$('failure-toast').hidden=true;
+},true);
 window.addEventListener('blur',()=>{board.cancelAll();cancelWireDelete();});
 document.addEventListener('contextmenu',event=>{if(!event.target.closest('input,textarea,select,[contenteditable="true"]'))event.preventDefault();});
 function viewport(){
