@@ -68,7 +68,8 @@ html.desktop-layout .has-guide .desktop-guidance{display:none}
 html.desktop-layout #desktop-runtime{margin-top:auto;padding-top:12px;flex:none}
 html.desktop-layout #result-line{min-height:30px;padding:0;margin:0 0 10px}
 html.desktop-layout .result-content{flex-wrap:wrap;align-items:center;gap:8px}
-html.desktop-layout #result{font-size:16px;line-height:1.6;white-space:normal;overflow:visible;text-overflow:clip}
+/* Screen-reader text only: visible overflow would give the sidebar a horizontal scrollbar. */
+html.desktop-layout #result{font-size:16px;line-height:1.6;overflow:hidden}
 html.desktop-layout #retry-result{min-height:38px;padding:5px 10px;font-size:16px}
 html.desktop-layout #desktop-metrics{display:flex;gap:16px;flex:none;margin:0 0 16px;padding:12px 0 17px;border-bottom:1px solid #34445e}
 html.desktop-layout #desktop-metrics>div{flex:1;display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px}
